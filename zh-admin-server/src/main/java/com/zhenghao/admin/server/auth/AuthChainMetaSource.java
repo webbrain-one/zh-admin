@@ -4,7 +4,11 @@ import com.zhenghao.admin.server.service.SysUserService;
 import org.springframework.util.AntPathMatcher;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * 🙃
@@ -23,12 +27,14 @@ public class AuthChainMetaSource {
     /**
      * 可以直接匿名访问
      */
-    private List<ChainMeta> nonAuthFilterChainMetaList = new ArrayList<>();
+    private final Map<String, Set<String>> nonAuthFixedMap = new HashMap<>();
+    private final List<ChainMeta> nonAuthDynamicPatterns = new ArrayList<>();
 
     /**
      * 需要登录token 且不权限拦截 即可访问
      */
-    private List<ChainMeta> authFilterChainMetaList = new ArrayList<>();
+    private final Map<String, Set<String>> authFixedMap = new HashMap<>();
+    private final List<ChainMeta> authDynamicPatterns = new ArrayList<>();
 
     private final SysUserService sysUserService;
 
@@ -43,7 +49,15 @@ public class AuthChainMetaSource {
      * @return
      */
     public boolean validateNonAuthFilterChain(String uri, String method) {
-        return nonAuthFilterChainMetaList.stream().anyMatch(chainMeta -> validateRequestAuth(uri, method, chainMeta.getUriPattern(), chainMeta.getMethod()));
+        if (nonAuthFixedMap.containsKey(uri) && nonAuthFixedMap.get(uri).contains(method)) {
+            return true;
+        }
+        for (ChainMeta chainMeta : nonAuthDynamicPatterns) {
+            if (antPathMatcher.match(chainMeta.getUriPattern(), uri) && method.equals(chainMeta.getMethod())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -53,7 +67,15 @@ public class AuthChainMetaSource {
      * @return
      */
     public boolean validateAuthFilterChain(String uri, String method) {
-        return authFilterChainMetaList.stream().anyMatch(chainMeta -> validateRequestAuth(uri, method, chainMeta.getUriPattern(), chainMeta.getMethod()));
+        if (authFixedMap.containsKey(uri) && authFixedMap.get(uri).contains(method)) {
+            return true;
+        }
+        for (ChainMeta chainMeta : authDynamicPatterns) {
+            if (antPathMatcher.match(chainMeta.getUriPattern(), uri) && method.equals(chainMeta.getMethod())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -85,10 +107,28 @@ public class AuthChainMetaSource {
     }
 
     public void setNonAuthFilterChainMetaList(List<ChainMeta> nonAuthFilterChainMetaList) {
-        this.nonAuthFilterChainMetaList = nonAuthFilterChainMetaList;
+        if (nonAuthFilterChainMetaList != null) {
+            for (ChainMeta meta : nonAuthFilterChainMetaList) {
+                String uri = meta.getUriPattern();
+                if (uri.contains("*") || uri.contains("{")) {
+                    nonAuthDynamicPatterns.add(meta);
+                } else {
+                    nonAuthFixedMap.computeIfAbsent(uri, k -> new HashSet<>()).add(meta.getMethod());
+                }
+            }
+        }
     }
 
     public void setAuthFilterChainMetaList(List<ChainMeta> authFilterChainMetaList) {
-        this.authFilterChainMetaList = authFilterChainMetaList;
+        if (authFilterChainMetaList != null) {
+            for (ChainMeta meta : authFilterChainMetaList) {
+                String uri = meta.getUriPattern();
+                if (uri.contains("*") || uri.contains("{")) {
+                    authDynamicPatterns.add(meta);
+                } else {
+                    authFixedMap.computeIfAbsent(uri, k -> new HashSet<>()).add(meta.getMethod());
+                }
+            }
+        }
     }
 }
